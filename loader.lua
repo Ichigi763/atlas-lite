@@ -2,7 +2,7 @@
 -- Правая Shift — свернуть/развернуть окно. getgenv().atlasRun = false — остановить.
 -- Если репозиторий переименован, поменяй OWNER/REPO ниже.
 
-local OWNER = "OWNER"
+local OWNER = "Ichigi763"
 local REPO  = "atlas-lite"
 local BRANCH = "main"
 
