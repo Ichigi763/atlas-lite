@@ -3401,7 +3401,7 @@ return ag,ah,ai end for ac,ad in j,J do D(V,ad)end return V(Q:GetChildren()[1])
 
 end)()
 -- ui_elerium.lua — интерфейс на библиотеке Elerium (та же, что в атласе).
--- Собирается в dist/atlas.lua: сначала исходник библиотеки, затем этот файл.
+-- Собирается в dist/atlas.lua: Elerium + Lucide + этот файл.
 
 local Players = game:GetService("Players")
 local LP = Players.LocalPlayer
@@ -3409,7 +3409,7 @@ local LP = Players.LocalPlayer
 local G = (getgenv and getgenv()) or _G
 G.atlasRun = true
 
-local S = { flags = {}, threads = {} }
+local S = { threads = {} }
 
 local function loop(key, enabled, fn)
     if S.threads[key] then task.cancel(S.threads[key]) S.threads[key] = nil end
@@ -3502,19 +3502,57 @@ end
 -- ===== окно =====
 local Window, WindowGui = library:AddWindow("atlas lite 0.1", {
     main_color = Color3.fromRGB(41, 74, 122),
-    min_size = Vector2.new(620, 380),
+    min_size = Vector2.new(700, 460),
     can_resize = true,
     toggle_key = Enum.KeyCode.RightShift,
 })
 
+-- ===== раскладка: разделы слева, кнопка свернуть справа =====
+do
+    local bar = WindowGui:FindFirstChild("Bar")
+    local toggle = bar and bar:FindFirstChild("Toggle")
+    if toggle then
+        toggle.Position = UDim2.new(1, -24, 0, 2)
+        toggle.Size = UDim2.new(0, 16, 0, 16)
+    end
+
+    local sidebar = WindowGui:FindFirstChild("TabSelection")
+    if sidebar then
+        sidebar.Position = UDim2.new(0, 10, 0, 32)
+        sidebar.Size = UDim2.new(0, 150, 1, -44)
+
+        -- элементы вкладок лежат не в TabSelection, а в его дочернем TabButtons
+        local strip = sidebar:FindFirstChild("TabButtons")
+        local layout = strip and strip:FindFirstChildOfClass("UIListLayout")
+        if layout then
+            layout.FillDirection = Enum.FillDirection.Vertical
+            layout.Padding = UDim.new(0, 2)
+        end
+    end
+
+    local content = WindowGui:FindFirstChild("Tabs")
+    if content then
+        content.Position = UDim2.new(0, 168, 0, 32)
+        content.Size = UDim2.new(1, -178, 1, -42)
+    end
+end
+
+-- ===== реестр функций для поиска =====
+local FEATURES = {}
+
+local function feature(tab, section, name, action)
+    table.insert(FEATURES, { tab = tab, section = section, name = name, action = action })
+end
+
 -- ===== Search =====
 local searchTab = Window:AddTab("Search")
-searchTab:AddLabel("Search — раздел пуст")
 
 -- ===== Home =====
 local homeTab = Window:AddTab("Home")
 homeTab:AddLabel("Игрок: " .. tostring(LP.Name))
-homeTab:AddButton("Вернуться к улью", function() returnToHive() end)
+
+local backButton = homeTab:AddButton("Вернуться к улью", function() returnToHive() end)
+feature(homeTab, "Home", "Вернуться к улью", returnToHive)
 
 local honeyText = homeTab:AddLabel("Honey: —")
 local pollenText = homeTab:AddLabel("Pollen: — / —")
@@ -3545,7 +3583,7 @@ S.field = "Pine Tree Forest"
 
 farmTab:AddSwitch("Autofarm", function(on)
     loop("autofarm", on, function()
-        while S.flags["Autofarm"] and G.atlasRun do
+        while G.atlasRun do
             local cf = fieldCenter(S.field)
             if cf then teleport(cf) end
             pcall(function() fireEvent("ToolCollect") end)
@@ -3553,10 +3591,11 @@ farmTab:AddSwitch("Autofarm", function(on)
         end
     end)
 end)
+feature(farmTab, "Farming", "Autofarm")
 
 farmTab:AddSwitch("Auto Sprinkler", function(on)
     loop("sprinkler", on, function()
-        while S.flags["Auto Sprinkler"] and G.atlasRun do
+        while G.atlasRun do
             if not fireEvent("PlayerActivesCommand", { Name = "Sprinkler Builder" }) then
                 print("[atlas] PlayerActivesCommand недоступен")
                 break
@@ -3565,18 +3604,20 @@ farmTab:AddSwitch("Auto Sprinkler", function(on)
         end
     end)
 end)
+feature(farmTab, "Farming", "Auto Sprinkler")
 
 farmTab:AddSwitch("Auto Dig", function() end) -- FILL: механика Dig не подтверждена
+feature(farmTab, "Farming", "Auto Dig")
 
 local sproutFolder = farmTab:AddFolder("Sprout Settings")
 sproutFolder:AddSwitch("Farm Sprouts", function(on)
     loop("sprouts", on, function()
-        while S.flags["Farm Sprouts"] and G.atlasRun do
+        while G.atlasRun do
             local sprouts = workspace:FindFirstChild("Sprouts")
             local _, _, hrp = getChar()
             if sprouts and hrp then
                 for _, s in ipairs(sprouts:GetChildren()) do
-                    if not S.flags["Farm Sprouts"] then break end
+                    if not G.atlasRun then break end
                     if s.Name == "Sprout" then
                         pcall(function() teleport(s.CFrame) end)
                         task.wait(0.15)
@@ -3587,14 +3628,19 @@ sproutFolder:AddSwitch("Farm Sprouts", function(on)
         end
     end)
 end)
+feature(farmTab, "Sprout Settings", "Farm Sprouts")
+
 sproutFolder:AddSwitch("Auto Plant Sprouts", function() end)
+feature(farmTab, "Sprout Settings", "Auto Plant Sprouts")
 sproutFolder:AddSwitch("Plant During Day Only", function() end)
+feature(farmTab, "Sprout Settings", "Plant During Day Only")
 sproutFolder:AddSwitch("Plant During Night Only", function() end)
+feature(farmTab, "Sprout Settings", "Plant During Night Only")
 
 local convertFolder = farmTab:AddFolder("Convert Settings")
 convertFolder:AddSwitch("Авто-конверт", function(on)
     loop("convert", on, function()
-        while S.flags["Авто-конверт"] and G.atlasRun do
+        while G.atlasRun do
             local st = stats()
             if st.capacity > 0 and st.pollen >= st.capacity * 0.95 then
                 if returnToHive() then
@@ -3611,15 +3657,90 @@ convertFolder:AddSwitch("Авто-конверт", function(on)
         end
     end)
 end)
+feature(farmTab, "Convert Settings", "Авто-конверт")
 
 -- ===== пустые разделы =====
-for _, name in ipairs({ "Combat", "Quests", "Planters", "Toys", "Webhook", "Config", "Debug" }) do
+local EMPTY = { "Combat", "Quests", "Planters", "Toys", "Webhook", "Config", "Debug" }
+for _, name in ipairs(EMPTY) do
     local t = Window:AddTab(name)
     t:AddLabel(name .. " — раздел пуст")
 end
 
--- ===== иконки Lucide на вкладках =====
--- Библиотека lucide-roblox (MIT) даёт спрайт-лист + смещения, поэтому нужен ImageRectSize/ImageRectOffset.
+-- ===== поиск по функциям =====
+local searchResults = {}
+
+local function clearResults()
+    for _, b in ipairs(searchResults) do
+        if b then b:Destroy() end
+    end
+    searchResults = {}
+end
+
+local function runSearch(query)
+    clearResults()
+    query = string.lower(tostring(query or ""))
+
+    local shown = 0
+    for _, f in ipairs(FEATURES) do
+        local name = string.lower(f.name)
+        local section = string.lower(f.section)
+        if query == "" or string.find(name, query, 1, true) or string.find(section, query, 1, true) then
+            local label = f.section .. " · " .. f.name
+            local button = searchTab:AddButton(label, function()
+                f.tab:Show()
+                if f.action then pcall(f.action) end
+            end)
+            table.insert(searchResults, button)
+            shown = shown + 1
+        end
+    end
+
+    if shown == 0 then
+        local none = searchTab:AddLabel("Ничего не найдено: " .. tostring(query))
+        table.insert(searchResults, none)
+    end
+end
+
+searchTab:AddLabel("Поиск по функциям")
+local searchBox = searchTab:AddTextBox("Название функции…", nil, { clear = false })
+searchBox.Changed:Connect(function(prop)
+    if prop == "Text" then runSearch(searchBox.Text) end
+end)
+runSearch("")
+
+-- ===== вкладки: на всю ширину сайдбара, отступ под иконку =====
+local tabBar = WindowGui:FindFirstChild("TabSelection")
+local tabButtons = tabBar and tabBar:FindFirstChild("TabButtons")
+
+local function styleTab(button)
+    button.Size = UDim2.new(1, -6, 0, 24)
+    button.TextXAlignment = Enum.TextXAlignment.Left
+
+    local padding = Instance.new("UIPadding")
+    padding.PaddingLeft = UDim.new(0, 26)
+    padding.Parent = button
+end
+
+local function applyIcon(tabName, iconName)
+    local asset = Lucide.GetAsset(iconName, 48)
+    for _, button in ipairs(tabButtons:GetChildren()) do
+        if button:IsA("TextButton") and button.Text == tabName then
+            local icon = Instance.new("ImageLabel")
+            icon.Name = "AtlasIcon"
+            icon.Image = asset.Url
+            icon.ImageRectSize = asset.ImageRectSize
+            icon.ImageRectOffset = asset.ImageRectOffset
+            icon.Size = UDim2.new(0, 14, 0, 14)
+            icon.Position = UDim2.new(0, 7, 0, 5)
+            icon.BackgroundTransparency = 1
+            icon.ImageColor3 = Color3.fromRGB(200, 203, 208)
+            icon.ZIndex = button.ZIndex + 5
+            icon.Parent = button
+            return icon
+        end
+    end
+end
+
 local TAB_ICONS = {
     { "Search",   "search" },
     { "Home",     "home" },
@@ -3633,33 +3754,10 @@ local TAB_ICONS = {
     { "Debug",    "bug" },
 }
 
-local tabBar = WindowGui:FindFirstChild("TabSelection")
-local tabButtons = tabBar and tabBar:FindFirstChild("TabButtons")
-
-local function applyIcon(tabName, iconName)
-    local asset = Lucide.GetAsset(iconName, 48)
-    for _, button in ipairs(tabButtons:GetChildren()) do
-        if button:IsA("TextButton") and button.Text == tabName then
-            button.Size = UDim2.new(0, button.Size.X.Offset + 20, 0, 20)
-            button.TextXAlignment = Enum.TextXAlignment.Right
-
-            local icon = Instance.new("ImageLabel")
-            icon.Name = "AtlasIcon"
-            icon.Image = asset.Url
-            icon.ImageRectSize = asset.ImageRectSize
-            icon.ImageRectOffset = asset.ImageRectOffset
-            icon.Size = UDim2.new(0, 14, 0, 14)
-            icon.Position = UDim2.new(0, 4, 0, 3)
-            icon.BackgroundTransparency = 1
-            icon.ImageColor3 = Color3.fromRGB(200, 203, 208)
-            icon.ZIndex = button.ZIndex + 5
-            icon.Parent = button
-            return icon
-        end
-    end
-end
-
 if tabButtons then
+    for _, button in ipairs(tabButtons:GetChildren()) do
+        if button:IsA("TextButton") then styleTab(button) end
+    end
     for _, entry in ipairs(TAB_ICONS) do
         local ok, err = pcall(applyIcon, entry[1], entry[2])
         if not ok then warn("[atlas] иконка " .. entry[1] .. ": " .. tostring(err)) end
