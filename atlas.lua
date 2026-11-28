@@ -1,4 +1,4 @@
--- atlas lite 0.1 — Elerium + Lucide + интерфейс. Стоп: getgenv().atlasRun = false
+-- atlas lite 0.1.1 - Elerium + Lucide + интерфейс. Стоп: getgenv().atlasRun = false
 local library = (function()
 local ui_options = {
 	main_color = Color3.fromRGB(41, 74, 122),
@@ -3403,6 +3403,8 @@ end)()
 -- ui_elerium.lua — интерфейс на библиотеке Elerium (та же, что в атласе).
 -- Собирается в dist/atlas.lua: Elerium + Lucide + этот файл.
 
+local VERSION = "0.1.1"
+
 local Players = game:GetService("Players")
 local LP = Players.LocalPlayer
 
@@ -3500,7 +3502,7 @@ local function returnToHive()
 end
 
 -- ===== окно =====
-local Window, WindowGui = library:AddWindow("atlas lite 0.1", {
+local Window, WindowGui = library:AddWindow("atlas lite " .. VERSION, {
     main_color = Color3.fromRGB(41, 74, 122),
     min_size = Vector2.new(700, 460),
     can_resize = true,
@@ -3508,26 +3510,38 @@ local Window, WindowGui = library:AddWindow("atlas lite 0.1", {
 })
 
 -- ===== раскладка: разделы слева, кнопка свернуть справа =====
+local sideBar = WindowGui:FindFirstChild("TabSelection")
+local tabStrip = sideBar and sideBar:FindFirstChild("TabButtons")
+
 do
     local bar = WindowGui:FindFirstChild("Bar")
     local toggle = bar and bar:FindFirstChild("Toggle")
     if toggle then
-        toggle.Position = UDim2.new(1, -24, 0, 2)
-        toggle.Size = UDim2.new(0, 16, 0, 16)
+        toggle.Position = UDim2.new(1, -26, 0, -2)
+        toggle.Size = UDim2.new(0, 20, 0, 20)
+        toggle.ZIndex = 10
     end
 
-    local sidebar = WindowGui:FindFirstChild("TabSelection")
-    if sidebar then
-        sidebar.Position = UDim2.new(0, 10, 0, 32)
-        sidebar.Size = UDim2.new(0, 150, 1, -44)
+    if sideBar then
+        sideBar.Position = UDim2.new(0, 10, 0, 32)
+        sideBar.Size = UDim2.new(0, 150, 1, -44)
+        sideBar.ZIndex = 2
+    end
 
-        -- элементы вкладок лежат не в TabSelection, а в его дочернем TabButtons
-        local strip = sidebar:FindFirstChild("TabButtons")
-        local layout = strip and strip:FindFirstChildOfClass("UIListLayout")
-        if layout then
-            layout.FillDirection = Enum.FillDirection.Vertical
-            layout.Padding = UDim.new(0, 2)
+    if tabStrip then
+        -- свою копию UIListLayout: чужую Elerium пересоздаёт и ставит горизонтально
+        for _, c in ipairs(tabStrip:GetChildren()) do
+            if c:IsA("UIListLayout") then c:Destroy() end
         end
+
+        local layout = Instance.new("UIListLayout")
+        layout.FillDirection = Enum.FillDirection.Vertical
+        layout.SortOrder = Enum.SortOrder.LayoutOrder
+        layout.Padding = UDim.new(0, 2)
+        layout.Parent = tabStrip
+
+        tabStrip.Size = UDim2.new(1, -8, 1, 0)
+        tabStrip.Position = UDim2.new(0, 4, 0, 4)
     end
 
     local content = WindowGui:FindFirstChild("Tabs")
@@ -3563,8 +3577,9 @@ task.spawn(function()
         local st = stats()
         local hive = findHive()
         pcall(function()
-            honeyText.Text = "Honey: " .. tostring(st.honey)
-            pollenText.Text = string.format("Pollen: %s / %s", tostring(st.pollen), tostring(st.capacity))
+            honeyText.Text = "Honey: " .. string.format("%d", math.floor(tonumber(st.honey) or 0))
+            pollenText.Text = string.format("Pollen: %d / %d",
+                math.floor(tonumber(st.pollen) or 0), math.floor(tonumber(st.capacity) or 0))
             hiveText.Text = "Улей: " .. (hive and hive.Name or "не найден")
         end)
         task.wait(1)
@@ -3709,29 +3724,47 @@ end)
 runSearch("")
 
 -- ===== вкладки: на всю ширину сайдбара, отступ под иконку =====
-local tabBar = WindowGui:FindFirstChild("TabSelection")
-local tabButtons = tabBar and tabBar:FindFirstChild("TabButtons")
-
+-- Elerium сам пересчитывает размер кнопки в show() на каждом клике:
+-- UDim2.new(0, AbsoluteSize.X, 0, 20) — то есть фиксирует ширину в пикселях.
+-- Поэтому свои размеры ставим после Show() и возвращаем после каждого клика.
 local function styleTab(button)
-    button.Size = UDim2.new(1, -6, 0, 24)
+    button.Size = UDim2.new(1, -8, 0, button.Size.Y.Offset)
     button.TextXAlignment = Enum.TextXAlignment.Left
 
-    local padding = Instance.new("UIPadding")
-    padding.PaddingLeft = UDim.new(0, 26)
-    padding.Parent = button
+    if not button:FindFirstChild("AtlasPad") then
+        local padding = Instance.new("UIPadding")
+        padding.Name = "AtlasPad"
+        padding.PaddingLeft = UDim.new(0, 26)
+        padding.Parent = button
+    end
+end
+
+local function tabButtonsList()
+    local out = {}
+    if not tabStrip then return out end
+    for _, b in ipairs(tabStrip:GetChildren()) do
+        if b:IsA("TextButton") then table.insert(out, b) end
+    end
+    return out
+end
+
+local function restyleAll()
+    for _, b in ipairs(tabButtonsList()) do styleTab(b) end
 end
 
 local function applyIcon(tabName, iconName)
     local asset = Lucide.GetAsset(iconName, 48)
-    for _, button in ipairs(tabButtons:GetChildren()) do
-        if button:IsA("TextButton") and button.Text == tabName then
-            local icon = Instance.new("ImageLabel")
+    for _, button in ipairs(tabButtonsList()) do
+        if button.Text == tabName then
+            local icon = button:FindFirstChild("AtlasIcon")
+            if icon then return icon end
+            icon = Instance.new("ImageLabel")
             icon.Name = "AtlasIcon"
             icon.Image = asset.Url
             icon.ImageRectSize = asset.ImageRectSize
             icon.ImageRectOffset = asset.ImageRectOffset
             icon.Size = UDim2.new(0, 14, 0, 14)
-            icon.Position = UDim2.new(0, 7, 0, 5)
+            icon.Position = UDim2.new(0, 7, 0, 3)
             icon.BackgroundTransparency = 1
             icon.ImageColor3 = Color3.fromRGB(200, 203, 208)
             icon.ZIndex = button.ZIndex + 5
@@ -3754,17 +3787,23 @@ local TAB_ICONS = {
     { "Debug",    "bug" },
 }
 
-if tabButtons then
-    for _, button in ipairs(tabButtons:GetChildren()) do
-        if button:IsA("TextButton") then styleTab(button) end
-    end
+-- Elerium не показывает ни одну вкладку до клика — окно открывается пустым.
+homeTab:Show()
+
+-- ждём кадр: до него AbsoluteSize ещё нулевой и show() затирает ширину
+task.delay(0.2, function()
+    if not tabStrip then return end
+    restyleAll()
     for _, entry in ipairs(TAB_ICONS) do
         local ok, err = pcall(applyIcon, entry[1], entry[2])
         if not ok then warn("[atlas] иконка " .. entry[1] .. ": " .. tostring(err)) end
     end
-end
 
--- Elerium не показывает ни одну вкладку до клика — окно открывается пустым.
-homeTab:Show()
+    for _, button in ipairs(tabButtonsList()) do
+        button.MouseButton1Click:Connect(function()
+            task.delay(0.15, restyleAll)
+        end)
+    end
+end)
 
-print("[atlas] 0.1 на Elerium запущен")
+print("[atlas] " .. VERSION .. " на Elerium запущен")
